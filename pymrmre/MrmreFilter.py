@@ -21,9 +21,9 @@ class MrmreFilter:
         ## Declare the private or protected variables here
         self._method = method
         self._continuous_estimator = MAP.estimator_map[continuous_estimator]
-        self._filters = pd.Series()
-        self._scores = pd.Series()
-        self._causality_list = pd.Series()
+        self._filters = pd.Series(dtype=object)
+        self._scores = pd.Series(dtype=object)
+        self._causality_list = pd.Series(dtype=object)
         self._feature_names = data.featureNames()
         self._sample_names = data.sampleNames()
         self._fixed_feature_count = fixed_feature_count
@@ -33,7 +33,7 @@ class MrmreFilter:
             raise Exception('data must be of type MrmreData')
         '''
         
-        if data._priors.size > 0 and len(data._priors) != 0:
+        if data._priors is not None and np.asarray(data._priors).size != 0:
             if not prior_weight:
                 raise Exception('prior weight must be provided if there are priors')
             elif prior_weight < 0 or prior_weight > 1:
@@ -178,7 +178,7 @@ class MrmreFilter:
     def scores(self):
         mi_matrix = self.mim()
         target_indices = self._target_indices
-        scores = pd.Series()
+        scores = []
         solutions = self._solutions()
         for i, target in enumerate(target_indices):
             sub_solution = solutions.loc(target)   # The sub_solution is matrix(np.array)
@@ -196,8 +196,9 @@ class MrmreFilter:
                     sub_score.append(mi_matrix[target, feature_j] - ancestry_score)
                 sub_score_target = np.hstack(sub_score_target, np.array(sub_score))
             
-            scores = scores.append(pd.Series([sub_score_target]))
-        
+            scores.append(sub_score_target)
+
+        scores = pd.Series(scores)
         scores.index = target_indices
         
         return scores
