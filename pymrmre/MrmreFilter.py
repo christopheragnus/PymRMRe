@@ -33,7 +33,7 @@ class MrmreFilter:
             raise Exception('data must be of type MrmreData')
         '''
         
-        if data._priors is not None and np.asarray(data._priors).size != 0:
+        if data.hasPriors():
             if not prior_weight:
                 raise Exception('prior weight must be provided if there are priors')
             elif prior_weight < 0 or prior_weight > 1:
@@ -72,8 +72,8 @@ class MrmreFilter:
             res = export_filters(self._levels.astype(np.int32),
                                  len(self._levels),
                                  data._data.values.flatten('F'),
-                                 data._priors,
-                                 len(data._priors),
+                                 data._priors.flatten(),
+                                 data._priors.size,
                                  prior_weight,
                                  data._strata.values.astype(np.int32),
                                  data._weights.values,
@@ -179,10 +179,10 @@ class MrmreFilter:
         mi_matrix = self.mim()
         target_indices = self._target_indices
         scores = []
-        solutions = self._solutions()
+        solutions = self.solutions()
         for i, target in enumerate(target_indices):
-            sub_solution = solutions.loc(target)   # The sub_solution is matrix(np.array)
-            sub_score_target = np.array()
+            sub_solution = solutions.loc[target]   # The sub_solution is matrix(np.array)
+            sub_score_target = np.array([])
             for col in range(sub_solution.shape[1]):
                 sub_score = list()
                 previous_features_mean = list()
@@ -194,17 +194,14 @@ class MrmreFilter:
                     previous_features_mean.append(mi_matrix[target, sub_solution[:, col][j - 1]])
                     ancestry_score = sum(previous_features_mean) / len(previous_features_mean)
                     sub_score.append(mi_matrix[target, feature_j] - ancestry_score)
-                sub_score_target = np.hstack(sub_score_target, np.array(sub_score))
-            
+                sub_score_target = np.hstack((sub_score_target, np.array(sub_score)))
+
             scores.append(sub_score_target)
 
-        scores = pd.Series(scores)
-        scores.index = target_indices
-        
-        return scores
+        return pd.Series(scores, index = target_indices)
 
 
-    def mim(self, method):
+    def mim(self, method = 'mi'):
         ## The method should be within mi or cor
         return self._mi_matrix
 
