@@ -11,14 +11,14 @@ class MrmreData:
                  feature_types : list = [],
                  strata : pd.Series = None,
                  weights : pd.Series = None,
-                 priors : np.array = np.array([])):
+                 priors : np.ndarray = None):
 
 
         ## Declare the private or protected variables here
         self._data           = pd.DataFrame()
-        self._feature_types  = pd.Series()
-        self._strata         = pd.Series()
-        self._weights        = pd.Series()
+        self._feature_types  = pd.Series(dtype=object)
+        self._strata         = pd.Series(dtype=object)
+        self._weights        = pd.Series(dtype=object)
         self._priors         = np.array([])
         self._sample_names   = list()
         self._feature_names  = list()
@@ -54,15 +54,15 @@ class MrmreData:
         
 
         # Sample Stratum processing
-        self._strata = strata if strata else pd.Series(np.zeros(data.shape[0]))
+        self._strata = strata if strata is not None else pd.Series(np.zeros(data.shape[0]))
         self._strata.index = self._sample_names
 
         # Sample Weight processing
-        self._weights = weights if weights else pd.Series(np.ones(data.shape[0]))
+        self._weights = weights if weights is not None else pd.Series(np.ones(data.shape[0]))
         self._weights.index = self._sample_names
 
         # Sample Feature Matrix Processing
-        self._priors = priors
+        self._priors = priors if priors is not None else np.array([])
 
     ## No need for the featureData() function in Python package
     ## 
@@ -109,7 +109,7 @@ class MrmreData:
         data = self.featureData().iloc[row_indices, col_indices]
         strata = pd.factorize(self.sampleStrata().iloc[row_indices], sort = True)
         weights = self.sampleWeights().iloc[row_indices]
-        priors = self._priors()[col_indices, col_indices] if self._priors() else None
+        priors = self._priors[col_indices, col_indices] if self.hasPriors() else None
 
         return self.__init__(data, strata, weights, priors)
 
@@ -141,14 +141,21 @@ class MrmreData:
         :return:
         '''
         return self._feature_names
-    
+
+    ## hasPriors
+    def hasPriors(self):
+        '''
+        :return: True if a non-empty priors matrix was provided
+        '''
+        return self._priors.size != 0
+
     ## sampleStrata
     def sampleStrata(self, value : pd.Series = None):
         '''
         :param value:
         :return:
         '''
-        if not value:
+        if value is None:
             strata = self._strata
             strata.index = list(self._data.index.values)
             return strata
@@ -168,26 +175,26 @@ class MrmreData:
         :param value:
         :return:
         '''
-        if not value:
+        if value is None:
             weights = self._weights
             weights.index = list(self._data.index.values)
             return weights
         else:
             if value.size != self._data.shape[0]:
                 raise Exception('Data and weight must contain the same number of samples')
-            elif value.isnull.any().any():
+            elif value.isnull().any():
                 raise Exception('cannot have missing values in weights')
             
             self._weights = value.astype(float)        
 
     ## Priors
-    def _priors(self, value):
+    def priors(self, value = None):
         '''
         :param value: A numpy matrix
-        :return: 
+        :return:
         '''
-        if not value:
-            return self._compressFeatureMatrix(self._priors) if self._priors else None
+        if value is None:
+            return self._compressFeatureMatrix(self._priors) if self.hasPriors() else None
         else:
             if value.shape[0] != self._data.shape[0] or value.shape[1] != self._data.shape[1]:
                 raise Exception('Priors matrix must be a symmetric matrix containing as many features as data')
@@ -197,7 +204,7 @@ class MrmreData:
     def _mim(self, prior_weight = 0, continuous_estimator = 'pearson', outX = True, bootstrap_count = 1):
         if continuous_estimator not in ['pearson', 'spearman', 'kendall', 'frequency']:
             raise Exception('The continuous estimator should be one of pearson, spearman, kendall and frequency')
-        if self._priors:
+        if self.hasPriors():
             if not prior_weight:
                 raise Exception('Prior weight must be provided if there are priors')
             elif prior_weight < 0 or prior_weight > 1:
@@ -304,11 +311,11 @@ class MrmreData:
         '''
         mi_matrix = self._mim()
         target_indices = solutions.index.values.tolist()
-        scores = pd.Series()
+        scores = []
 
         for i, target in enumerate(target_indices):
-            sub_solution = solutions.loc(target)   # The sub_solution is matrix(np.array)
-            sub_score_target = np.array()
+            sub_solution = solutions.loc[target]   # The sub_solution is matrix(np.array)
+            sub_score_target = np.array([])
             for col in range(sub_solution.shape[1]):
                 sub_score = list()
                 previous_features_mean = list()
@@ -320,13 +327,11 @@ class MrmreData:
                     previous_features_mean.append(mi_matrix[target, sub_solution[:, col][j - 1]])
                     ancestry_score = sum(previous_features_mean) / len(previous_features_mean)
                     sub_score.append(mi_matrix[target, feature_j] - ancestry_score)
-                sub_score_target = np.hstack(sub_score_target, np.array(sub_score))
-            
+                sub_score_target = np.hstack((sub_score_target, np.array(sub_score)))
+
             scores.append(sub_score_target)
-        
-        scores.reindex(target_indices)
-        
-        return scores
+
+        return pd.Series(scores, index = target_indices)
 
 
 
